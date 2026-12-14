@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
+from chromadb.errors import NotFoundError
 from sentence_transformers import SentenceTransformer
 
 
@@ -103,6 +104,17 @@ def delete_document_embedding(record_id: int) -> None:
     get_collection().delete(ids=[str(record_id)])
   except Exception:
     pass
+
+
+def delete_all_embeddings() -> None:
+  """Drop the whole collection and start an empty one."""
+  client = get_chroma_client()
+  try:
+    client.delete_collection(COLLECTION_NAME)
+  except (NotFoundError, ValueError):  # ValueError on older Chroma versions
+    pass  # nothing to delete yet
+  get_collection.cache_clear()
+  get_collection()
 
 
 def fetch_embeddings_by_ids(record_ids: list[int]) -> list[list[float]]:

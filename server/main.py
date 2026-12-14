@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from .db import (
   assign_cluster,
+  delete_all_page_data,
   delete_page_visit,
   fetch_all_clusters,
   fetch_cluster_details,
@@ -22,6 +23,7 @@ from .db import (
   upsert_page_visit,
 )
 from .embedding import (
+  delete_all_embeddings,
   delete_document_embedding,
   embed_document,
   initialize_vector_store,
@@ -103,10 +105,22 @@ def calculate_recency_boost(last_visited_at: str) -> float:
   return min(0.12, 0.12 / (1 + hours / 24))
 
 
-def calculate_time_boost(total_time_spent: float) -> float:
-  if total_time_spent <= 0:
+# Time-on-page boost. The extension reports time in milliseconds and only saves
+# pages open at least 10 s, so the boost grows on a log curve from 0 at 10 s to
+# its maximum at 30 min. Longer stays get the same maximum.
+TIME_BOOST_MAX = 0.10
+TIME_BOOST_MIN_SECONDS = 10
+TIME_BOOST_FULL_SECONDS = 30 * 60
+
+
+def calculate_time_boost(total_time_spent_ms: float) -> float:
+  seconds = total_time_spent_ms / 1000
+  if seconds <= TIME_BOOST_MIN_SECONDS:
     return 0.0
-  return min(0.1, math.log1p(total_time_spent) / 80)
+  fraction = math.log(seconds / TIME_BOOST_MIN_SECONDS) / math.log(
+    TIME_BOOST_FULL_SECONDS / TIME_BOOST_MIN_SECONDS
+  )
+  return TIME_BOOST_MAX * min(1.0, fraction)
 
 
 # ---------------------------------------------------------------------------
@@ -320,3 +334,14 @@ def delete_by_url(payload: DeleteByUrlRequest) -> dict[str, object]:
   delete_page_visit(record["id"])
   delete_document_embedding(record["id"])
   return {"deleted": True, "id": record["id"], "url": record["url"]}
+
+
+@app.delete("/delete-all")
+def delete_all() -> dict[str, object]:
+  """Erase every saved page, its embedding, and all topic clusters.
+
+  Safe to call again if it fails partway: each step deletes whatever is left.
+  """
+  delete_all_embeddings()
+  deleted = delete_all_page_data()
+  return {"deleted": deleted}

@@ -742,6 +742,15 @@
   color: rgba(255, 255, 255, 0.7);
 }
 
+.ambi-delete-all-btn {
+  color: rgba(255, 120, 120, 0.75);
+}
+
+.ambi-delete-all-btn:hover {
+  border-color: rgba(255, 120, 120, 0.5);
+  color: rgb(255, 140, 140);
+}
+
 .ambi-inject-btn {
   border: 0;
   background: rgba(255, 255, 255, 0.92);

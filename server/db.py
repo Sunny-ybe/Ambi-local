@@ -202,6 +202,22 @@ def delete_page_visit(record_id: int) -> bool:
         return cursor.rowcount > 0
 
 
+def delete_all_page_data() -> int:
+    """Delete every saved page and cluster. Returns how many pages were deleted."""
+    with get_connection() as connection:
+        deleted = connection.execute("SELECT COUNT(*) FROM page_visits").fetchone()[0]
+        connection.execute("DELETE FROM page_visits")
+        connection.execute("DELETE FROM clusters")
+    # DELETE only marks rows as free space; their text stays in the file until
+    # VACUUM rewrites it. VACUUM can't run inside a transaction.
+    connection = get_connection()
+    try:
+        connection.execute("VACUUM")
+    finally:
+        connection.close()
+    return deleted
+
+
 def fetch_page_visit_by_url(url: str) -> dict[str, Any] | None:
     with get_connection() as connection:
         row = connection.execute(

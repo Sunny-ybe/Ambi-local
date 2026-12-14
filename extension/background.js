@@ -4,6 +4,7 @@ const OPEN_SEARCH_RESULT_MESSAGE = "OPEN_SEARCH_RESULT"
 const TOGGLE_SEARCH_PANEL_MESSAGE = "TOGGLE_SEARCH_PANEL"
 const INGEST_ITEM_MESSAGE = "INGEST_ITEM"
 const DELETE_ITEM_MESSAGE = "DELETE_ITEM"
+const DELETE_ALL_MESSAGE = "DELETE_ALL"
 const OPEN_PANEL_MESSAGE = "OPEN_PANEL"
 
 const LINK_CATEGORIES = {
@@ -50,10 +51,9 @@ async function recordLink(url, title, favIconUrl) {
   if (shouldSkipLinkUrl(url)) return
   const category = categorizeLinkUrl(url)
   const key = cleanLinkUrl(url)
-  let favicon
-  try {
-    favicon = favIconUrl || `https://www.google.com/s2/favicons?domain=${new URL(url).hostname}&sz=32`
-  } catch { favicon = "" }
+  // Icons are drawn from Chrome's local favicon cache (content.js), so no
+  // third-party favicon service is ever asked about the sites you visit.
+  const favicon = favIconUrl || ""
 
   const stored = await chrome.storage.local.get("links")
   const links = stored.links || {}
@@ -101,13 +101,12 @@ async function seedFromHistory() {
       const key = cleanLinkUrl(item.url)
       if (existingKeys.has(key)) continue
       const category = categorizeLinkUrl(item.url)
-      let favicon
-      try { favicon = `https://www.google.com/s2/favicons?domain=${new URL(item.url).hostname}&sz=32` } catch { continue }
+      try { new URL(item.url) } catch { continue }
       if (!links[category]) links[category] = []
       links[category].push({
         url: item.url,
         title: item.title || key,
-        favicon,
+        favicon: "",
         visits: item.visitCount || 1,
         lastVisited: item.lastVisitTime || Date.now()
       })
@@ -146,6 +145,7 @@ const STATE_DEBOUNCE_MS = 200
 const INGEST_API_URL = "http://127.0.0.1:8000/ingest"
 const SEARCH_API_URL = "http://127.0.0.1:8000/search"
 const DELETE_API_URL = "http://127.0.0.1:8000/delete-by-url"
+const DELETE_ALL_API_URL = "http://127.0.0.1:8000/delete-all"
 
 const STORAGE_KEYS = {
   ACTIVE_SESSION: "dwellActiveSession",
@@ -645,7 +645,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       })
     return true
   }
+
+  if (message?.type === DELETE_ALL_MESSAGE) {
+    void deleteAllSavedData().then(sendResponse)
+    return true
+  }
 })
+
+// Erase everything Ambi has saved: pages and embeddings on the local server,
+// then the links list and in-progress page data kept in the extension.
+// Runs in the operation queue so no page event writes data back mid-delete.
+function deleteAllSavedData() {
+  return enqueueOperation(async () => {
+    try {
+      const res = await fetch(DELETE_ALL_API_URL, { method: "DELETE" })
+      if (!res.ok) return { ok: false, status: res.status }
+      const { deleted } = await res.json()
+      await chrome.storage.local.remove(["links", ...Object.values(STORAGE_KEYS)])
+      return { ok: true, deleted }
+    } catch {
+      return { ok: false }
+    }
+  })
+}
 
 chrome.tabs.onActivated.addListener(() => {
   void enqueueOperation(handleTabActivated)

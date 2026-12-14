@@ -4,6 +4,7 @@ const OPEN_SEARCH_RESULT_MESSAGE = "OPEN_SEARCH_RESULT"
 const TOGGLE_SEARCH_PANEL_MESSAGE = "TOGGLE_SEARCH_PANEL"
 const INGEST_ITEM_MESSAGE = "INGEST_ITEM"
 const DELETE_ITEM_MESSAGE = "DELETE_ITEM"
+const DELETE_ALL_MESSAGE = "DELETE_ALL"
 const OPEN_PANEL_MESSAGE = "OPEN_PANEL"
 const PAGE_SNAPSHOT_DEBOUNCE_MS = 300
 const MAX_TEXT_LENGTH = 50_000
@@ -14,6 +15,15 @@ const CATEGORY_EMOJIS = {
 }
 const CATEGORY_ORDER = ["All", "AI", "Dev", "Education", "Social", "Productivity", "Entertainment", "News", "Other"]
 const LINKS_MAX_PER_DOMAIN = 8
+
+// Chrome serves this from its own favicon cache, so drawing an icon never
+// sends the site's name to anyone. Needs the "favicon" permission.
+function localFaviconUrl(pageUrl) {
+  const url = new URL(chrome.runtime.getURL("/_favicon/"))
+  url.searchParams.set("pageUrl", pageUrl)
+  url.searchParams.set("size", "32")
+  return url.toString()
+}
 const AI_HOSTNAMES = ["claude.ai", "chat.openai.com", "gemini.google.com", "perplexity.ai"]
 
 let lastPageMetadata = { title: "", url: "", text: "" }
@@ -387,7 +397,12 @@ function ensurePanel() {
   injectBtn.className = "ambi-inject-btn"
   injectBtn.textContent = "↑ Inject context"
 
-  footerActions.append(copyBtn, injectBtn)
+  const deleteAllBtn = document.createElement("button")
+  deleteAllBtn.type = "button"
+  deleteAllBtn.className = "ambi-copy-btn ambi-delete-all-btn"
+  deleteAllBtn.textContent = "Delete all data"
+
+  footerActions.append(deleteAllBtn, copyBtn, injectBtn)
   linksFooter.append(countEl, footerActions)
   linksView.append(searchWrap, catTabs, linksBody, linksFooter)
 
@@ -428,6 +443,7 @@ function ensurePanel() {
   })
 
   copyBtn.addEventListener("click", () => void copyCard())
+  deleteAllBtn.addEventListener("click", () => void deleteAllData(countEl))
   injectBtn.addEventListener("click", () => void injectContext())
 
   // ── Tab switcher ──
@@ -690,6 +706,28 @@ function scheduleSearch(query) {
   }, 180)
 }
 
+// ── Delete everything ─────────────────────────────────────────────────────────
+
+async function deleteAllData(countEl) {
+  const confirmed = window.confirm(
+    "Delete every page, search index entry, and link Ambi has saved? This can't be undone."
+  )
+  if (!confirmed) return
+
+  countEl.textContent = "Deleting…"
+  try {
+    const response = await chrome.runtime.sendMessage({ type: DELETE_ALL_MESSAGE })
+    if (response?.ok) {
+      await renderLinksPanel()
+      countEl.textContent = `Deleted ${response.deleted} pages`
+    } else {
+      countEl.textContent = "Delete failed: is the Ambi server running?"
+    }
+  } catch {
+    countEl.textContent = "Delete failed: is the Ambi server running?"
+  }
+}
+
 // ── Links panel rendering ─────────────────────────────────────────────────────
 
 async function renderLinksPanel() {
@@ -804,7 +842,7 @@ function buildDomainRow(domain, links, isExpanded, visibleLinks, hiddenLinks) {
 
   const favicon = document.createElement("img")
   favicon.className = "ambi-domain-favicon"
-  favicon.src = links[0]?.favicon || `https://www.google.com/s2/favicons?domain=${domain}&sz=32`
+  favicon.src = localFaviconUrl(links[0]?.url || `https://${domain}/`)
   favicon.onerror = function () {
     const fallback = document.createElement("div")
     fallback.className = "ambi-domain-favicon-fallback"
@@ -912,7 +950,7 @@ function buildSubLinkRow(link, isPinnedSection, isLast = false) {
   if (isPinnedSection) {
     const fav = document.createElement("img")
     fav.className = "ambi-domain-favicon"
-    fav.src = link.favicon || `https://www.google.com/s2/favicons?domain=${getLinkHostname(link.url)}&sz=32`
+    fav.src = localFaviconUrl(link.url)
     fav.onerror = function () {
       const fallback = document.createElement("div")
       fallback.className = "ambi-domain-favicon-fallback"
