@@ -117,16 +117,23 @@ def delete_all_embeddings() -> None:
   get_collection()
 
 
-def fetch_embeddings_by_ids(record_ids: list[int]) -> list[list[float]]:
-  """Retrieve stored document embeddings from Chroma by SQLite record IDs."""
+def fetch_embeddings_by_ids(record_ids: list[int]) -> dict[int, list[float]]:
+  """Return stored embeddings keyed by SQLite record ID.
+
+  Chroma returns a numpy array in its own order and leaves out missing IDs, so
+  callers must look embeddings up by ID, not by position.
+  """
   if not record_ids:
-    return []
+    return {}
   collection = get_collection()
   results = collection.get(
     ids=[str(rid) for rid in record_ids],
     include=["embeddings"]
   )
-  return results.get("embeddings") or []
+  return {
+    int(rid): embedding.tolist()
+    for rid, embedding in zip(results["ids"], results["embeddings"])
+  }
 
 
 def search_similar_documents(query: str, limit: int = 20) -> list[dict[str, Any]]:

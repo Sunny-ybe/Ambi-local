@@ -622,7 +622,7 @@ def assign_cluster(record_id: int, embedding: list[float]) -> int:
     if new_count % CENTROID_RECOMPUTE_EVERY == 0:
         # Periodic: recompute from representative embeddings to prevent drift.
         rep_ids = update_cluster_representatives(target_id)
-        rep_embeddings = fetch_embeddings_by_ids(rep_ids) if rep_ids else []
+        rep_embeddings = list(fetch_embeddings_by_ids(rep_ids).values())
         if rep_embeddings:
             dim = len(rep_embeddings[0])
             avg = [sum(e[i] for e in rep_embeddings) / len(rep_embeddings) for i in range(dim)]
@@ -719,7 +719,10 @@ def reassign_borderline_items(cluster_id: int) -> None:
     if not embeddings:
         return
 
-    for record, emb in zip(borderline, embeddings):
+    for record in borderline:
+        emb = embeddings.get(record["id"])
+        if emb is None:
+            continue
         best_id: int | None = None
         best_sim: float = -1.0
 
