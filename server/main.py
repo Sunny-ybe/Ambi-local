@@ -107,10 +107,10 @@ def calculate_recency_boost(last_visited_at: str) -> float:
 
 # Time-on-page boost. The extension reports time in milliseconds and only saves
 # pages open at least 10 s, so the boost grows on a log curve from 0 at 10 s to
-# its maximum at 30 min. Longer stays get the same maximum.
+# its maximum at 20 min. Longer stays get the same maximum.
 TIME_BOOST_MAX = 0.10
 TIME_BOOST_MIN_SECONDS = 10
-TIME_BOOST_FULL_SECONDS = 30 * 60
+TIME_BOOST_FULL_SECONDS = 20 * 60
 
 
 def calculate_time_boost(total_time_spent_ms: float) -> float:
